@@ -1,0 +1,1352 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>จำลองระบบควบคุมอินเวอร์เตอร์อัจฉริยะ (ESP32 Solar Inverter Simulator)</title>
+    <style>
+        :root {
+            --bg-dark: #121824;
+            --card-bg: #1e2640;
+            --accent-blue: #007bff;
+            --accent-green: #28a745;
+            --accent-red: #dc3545;
+            --accent-orange: #fd7e14;
+            --accent-purple: #6f42c1;
+            --accent-yellow: #ffc107;
+            --text-main: #ffffff;
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Sarabun', 'Segoe UI', sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-main);
+            margin: 0;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        .sim-banner {
+            width: 100%;
+            max-width: 480px;
+            background: rgba(0, 229, 255, 0.12);
+            border: 1px solid #00e5ff;
+            border-radius: 10px;
+            padding: 10px 14px;
+            margin-bottom: 12px;
+            font-size: 12px;
+            color: #e2e8f0;
+        }
+        .sim-banner strong { color: #00e5ff; }
+        .sim-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 8px;
+            align-items: center;
+        }
+        .sim-control {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            font-size: 11px;
+            color: #cbd5e0;
+        }
+        .sim-control input[type="range"] { width: 100%; cursor: pointer; }
+        .sim-fault-btn {
+            background: #b91c1c;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            padding: 7px 8px;
+            font-size: 11px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 6px;
+            width: 100%;
+        }
+        .dashboard { width: 100%; max-width: 480px; position: relative; z-index: 1; }
+        .vfd-display {
+            background: #0b0f19;
+            border: 3px solid #343a40;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 15px;
+            box-shadow: inset 0 0 15px rgba(0,255,0,0.1);
+            text-align: left;
+        }
+        .monitor-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 5px;
+            text-align: center;
+        }
+        .freq-readout { font-size: 38px; font-family: monospace; color: #00ffcc; font-weight: bold; }
+        .current-readout { font-size: 38px; font-family: monospace; color: #ff5555; font-weight: bold; }
+        .status-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 8px;
+            border-top: 1px solid #1a202c;
+            padding-top: 8px;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        .status-run { background: rgba(40,167,69,0.2); color: #28a745; border: 1px solid #28a745; }
+        .status-stop { background: rgba(220,53,69,0.2); color: #dc3545; border: 1px solid #dc3545; }
+        .status-wait { background: rgba(255,193,7,0.2); color: #ffc107; border: 1px solid #ffc107; animation: blinker 1.5s linear infinite; }
+        .status-fault { background: rgba(253,126,20,0.2); color: #fd7e14; border: 1px solid #fd7e14; animation: blinker 1s linear infinite; }
+        .dir-badge { display: inline-block; padding: 4px 12px; border-radius: 4px; font-size: 12px; font-weight: bold; }
+        .dir-fwd { background: rgba(0,123,255,0.2); color: #007bff; border: 1px solid #007bff; }
+        .dir-rev { background: rgba(235,104,12,0.2); color: #fd7e14; border: 1px solid #fd7e14; }
+        .card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            text-align: left;
+        }
+        h3 { margin-top: 0; border-bottom: 1px solid #2d3748; padding-bottom: 8px; color: #a0aec0; font-size: 16px; }
+        .sec-title {
+            font-size: 12px;
+            font-weight: bold;
+            margin: 14px 0 4px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            background: rgba(255,255,255,0.05);
+        }
+        .btn-group { display: flex; justify-content: space-between; margin-bottom: 10px; }
+        .btn {
+            flex: 1;
+            padding: 14px;
+            margin: 0 5px;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            text-align: center;
+        }
+        .btn-start { background: #00e676; color: #000; }
+        .btn-stop { background: #ff5252; color: #fff; }
+        .btn-dir {
+            background: #2d3748;
+            color: #fff;
+            border: 1px solid #4a5568;
+            width: 100%;
+            margin: 5px 0 10px;
+            padding: 12px;
+            font-size: 14px;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .source-mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        .btn-mode {
+            padding: 12px;
+            border-radius: 8px;
+            border: 2px solid #4a5568;
+            background: #1a202c;
+            color: #a0aec0;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 13px;
+            text-align: center;
+            transition: all 0.2s;
+        }
+        .btn-mode-active-grid {
+            background: rgba(0, 123, 255, 0.2) !important;
+            border-color: #007bff !important;
+            color: #00e5ff !important;
+            box-shadow: 0 0 10px rgba(0, 123, 255, 0.3);
+        }
+        .btn-mode-active-solar {
+            background: rgba(255, 193, 7, 0.2) !important;
+            border-color: #ffc107 !important;
+            color: #ffc107 !important;
+            box-shadow: 0 0 10px rgba(255, 193, 7, 0.3);
+        }
+        .btn-clear { background: var(--accent-orange); width: 100%; margin: 0 0 15px; display: none; }
+        .slider-container { margin: 12px 0 4px; padding-top: 10px; border-top: 1px solid #1a202c; }
+        .slider {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 10px;
+            border-radius: 5px;
+            background: #2d3748;
+            outline: none;
+        }
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #00e5ff;
+            cursor: pointer;
+        }
+        .btn-menu {
+            background: #4a5568;
+            width: 100%;
+            margin-top: 10px;
+            font-size: 14px;
+            padding: 12px;
+            border-radius: 8px;
+            border: none;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .btn-timer-group {
+            background: var(--accent-purple);
+            width: 100%;
+            margin-top: 10px;
+            font-size: 14px;
+            padding: 12px;
+            border-radius: 8px;
+            border: none;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .btn-cal {
+            background: transparent;
+            border: 1px solid #ffb74d;
+            color: #ffb74d;
+            width: 100%;
+            margin-top: 15px;
+            font-size: 15px;
+            padding: 12px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.75);
+        }
+        .modal-content {
+            background-color: var(--card-bg);
+            margin: 4% auto;
+            padding: 20px;
+            border-radius: 12px;
+            width: 92%;
+            max-width: 440px;
+            max-height: 85vh;
+            overflow-y: auto;
+        }
+        .close-btn { color: #aaa; float: right; font-size: 28px; font-weight: bold; cursor: pointer; }
+        .form-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 9px 0;
+            border-bottom: 1px solid #2d3748;
+        }
+        .form-label { font-size: 12.5px; color: #e2e8f0; font-weight: bold; max-width: 55%; }
+        .stepper-control {
+            display: flex;
+            align-items: center;
+            background: #1a202c;
+            border-radius: 6px;
+            border: 1px solid #4a5568;
+            overflow: hidden;
+        }
+        .step-btn {
+            background: #2d3748;
+            color: white;
+            border: none;
+            padding: 8px 13px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .step-value {
+            width: 68px;
+            text-align: center;
+            font-size: 13.5px;
+            font-weight: bold;
+            background: transparent;
+            color: white;
+            border: none;
+            pointer-events: none;
+        }
+        select {
+            background: #1a202c;
+            border: 1px solid #4a5568;
+            color: white;
+            padding: 8px 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: bold;
+            outline: none;
+        }
+        .btn-save {
+            background: var(--accent-blue);
+            width: 100%;
+            margin-top: 20px;
+            font-size: 16px;
+            padding: 14px;
+            border-radius: 8px;
+            border: none;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .auto-container { display: flex; align-items: center; gap: 4px; font-size: 11px; margin-top: 4px; color: #a0aec0; }
+        .override-row {
+            background: rgba(220, 53, 69, 0.15);
+            border: 1px solid var(--accent-red);
+            border-radius: 8px;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+        .led-control-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+        .btn-led {
+            padding: 10px;
+            border: 1px solid #4a5568;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            color: white;
+            font-size: 12px;
+        }
+        .btn-led-on { background: rgba(40,167,69,0.2); border-color: #28a745; color: #28a745; }
+        .btn-led-off { background: rgba(108,117,125,0.2); border-color: #6c757d; color: #a0aec0; }
+        .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 10px; }
+        .preset-btn { padding: 8px; font-size: 11px; }
+        .preset-btn-active { border-color: #00e676 !important; color: #00e676 !important; background: rgba(0,230,118,0.15) !important; }
+        @keyframes blinker { 50% { opacity: 0.3; } }
+    </style>
+</head>
+<body>
+    <!-- แถบจำลองสภาพแวดล้อมเสมือน (ไม่ต้องต่อ ESP32 จริง) -->
+    <div class="sim-banner">
+        <strong>🧪 โหมดจำลองออฟไลน์ (Standalone Simulator)</strong> — ทำงานในเบราว์เซอร์ 100% ไม่ต้องต่อ ESP32
+        <div class="sim-grid">
+            <div class="sim-control">
+                <label>☀️ แดด / DC Bus (ADC): <span id="sim_dc_val" style="color:#ffc107;font-weight:bold;">2397</span> (~<span id="sim_v_val">310</span>V)</label>
+                <input type="range" id="sim_dc_slider" min="200" max="3200" value="2397" oninput="onSimInput()">
+            </div>
+            <div class="sim-control">
+                <label>🎛️ VR หน้าตู้ (จำลอง): <span id="sim_vr_val" style="color:#00e5ff;font-weight:bold;">35.0</span> Hz</label>
+                <input type="range" id="sim_vr_slider" min="0" max="50" step="0.5" value="35" oninput="onSimVRInput()">
+            </div>
+        </div>
+        <button type="button" class="sim-fault-btn" onclick="triggerSimFault()">⚡ จำลองกระแสเกิน / Overload Fault</button>
+    </div>
+
+    <div class="dashboard">
+        <h2 style="text-align:center; margin-bottom:20px; color:#e2e8f0; font-weight:900; letter-spacing:1px;">⚡ ระบบควบคุมอินเวอร์เตอร์อัจฉริยะ</h2>
+        <div id="ctrl_source_badge" style="text-align:center; font-size:12px; font-weight:bold; margin-bottom:10px; color:#a0aec0;">สิทธิ์การควบคุม: หน้าตู้ (PANEL)</div>
+        <button id="btn_clear_fault" class="btn btn-clear" onclick="simClearFault()">⚠️ ล้างสถานะข้อผิดพลาดระบบ</button>
+
+        <div class="vfd-display">
+            <div class="monitor-grid">
+                <div>
+                    <div class="freq-readout" id="display_hz">0.0</div>
+                    <div style="color: #718096; font-size: 12px; font-weight:bold;">ความถี่ (Hz)</div>
+                </div>
+                <div>
+                    <div class="current-readout" id="display_amp">0.00</div>
+                    <div style="color: #718096; font-size: 12px; font-weight:bold;">กระแสไฟฟ้า (A)</div>
+                </div>
+            </div>
+            <div class="slider-container">
+                <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                    <label style="font-size:12px; font-weight:bold; color:#a0aec0;">กำหนดความเร็วรอบ (Hz)</label>
+                    <span id="freq_val" style="font-weight:bold; color:#00e5ff; font-size:13px;">50.0 Hz</span>
+                </div>
+                <input type="range" class="slider" id="freq_slider" min="0" max="50" step="0.5" value="50"
+                    onmousedown="isDraggingSlider=true" onmouseup="isDraggingSlider=false"
+                    ontouchstart="isDraggingSlider=true" ontouchend="isDraggingSlider=false"
+                    oninput="updateFreq(this.value)">
+            </div>
+            <div class="status-container">
+                <div id="display_status" class="status-badge status-stop">หยุดทำงาน</div>
+                <div id="display_mode_tag" style="font-size:12px; font-weight:bold; color:#d69e2e;">3-Phase</div>
+                <div id="display_dir" class="dir-badge dir-fwd">หมุนตามเข็ม (FWD)</div>
+            </div>
+            <div style="margin-top: 8px; font-size: 12px; color: #a0aec0; text-align:center;" id="timer_countdown"></div>
+            <div style="margin-top: 4px; font-size: 11px; color: #718096; text-align:center;" id="mppt_debug"></div>
+        </div>
+
+        <div class="card">
+            <label style="font-size:12px; font-weight:bold; color:#a0aec0; display:block; margin-bottom:6px;">⚡ เลือกแหล่งจ่ายไฟที่ใช้งาน (Power Source)</label>
+            <div class="source-mode-grid">
+                <div id="btn_mode_grid" class="btn-mode" onclick="setPowerSource(0)">🔌 โหมดไฟบ้าน/ปั่นไฟ<br><span style="font-size:10px; font-weight:normal;">(สตาร์ทพุ่งตาม Ramp เพียวๆ)</span></div>
+                <div id="btn_mode_solar" class="btn-mode" onclick="setPowerSource(1)">☀️ โหมดโซลาร์เซลล์<br><span style="font-size:10px; font-weight:normal;">(เปิดตลอด/ค้าง Min Hz รอแดด)</span></div>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-start" onclick="simStart()">เริ่มทำงาน (RUN)</button>
+                <button id="btn_stop" class="btn btn-stop" onclick="simStop()">หยุดทำงาน (STOP)</button>
+            </div>
+            <button class="btn-dir" onclick="simToggleDir()">🔄 สลับทิศทางการหมุน (Ramp Down &amp; Reverse)</button>
+            <div class="led-control-grid">
+                <button id="btn_l23" class="btn-led btn-led-on" onclick="toggleLed23()">💡 ไฟสถานะ PCB: เปิด</button>
+                <button id="btn_l2" class="btn-led btn-led-on" onclick="toggleLed2()">💡 ไฟสถานะบอร์ด: เปิด</button>
+            </div>
+            <button class="btn-cal" onclick="openCalModal()">⚡ ปรับแต่งค่ากระแสไฟฟ้า (Calibrate)</button>
+            <button class="btn-timer-group" onclick="openTimerModal()">⏱️ ตั้งเวลาทำงานซ้าย-ขวา (Run Timers)</button>
+            <button class="btn btn-menu" onclick="openModal()">⚙️ ตั้งค่าตัวแปร VFD &amp; จูนละเอียด (Flash)</button>
+            <button class="btn-menu" style="background:#6f42c1; margin-top:10px;" onclick="openOtaModal()">📥 อัปเดตเฟิร์มแวร์ .bin ผ่านเว็บ (OTA จำลอง)</button>
+        </div>
+    </div>
+
+    <!-- Modal: OTA จำลอง -->
+    <div id="otaModal" class="modal">
+        <div class="modal-content" style="text-align:center;">
+            <span class="close-btn" onclick="closeOtaModal()">&times;</span>
+            <h3 style="color:#00ff88; border-bottom:1px solid #30363d;">🚀 ESP32 Web OTA (จำลอง)</h3>
+            <p style="color:#8b949e; font-size:13px;">เลือกไฟล์ .bin เพื่อทดสอบแถบอัปโหลด</p>
+            <input type="file" id="ota_file" accept=".bin" style="width:100%; padding:10px; background:#0d1117; color:#fff; border:1px solid #30363d; border-radius:6px;">
+            <button type="button" class="btn-save" style="background:#00ff88; color:#000;" onclick="simulateOtaUpload()">อัปโหลดเฟิร์มแวร์ (.bin)</button>
+            <progress id="ota_progress" value="0" max="100" style="width:100%; height:20px; margin-top:12px;"></progress>
+            <p id="ota_status" style="font-size:13px; color:#00f0ff;"></p>
+        </div>
+    </div>
+
+    <!-- Modal: Calibrate -->
+    <div id="calModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeCalModal()">&times;</span>
+            <h3 style="color:#ffb74d; border-bottom: 1px solid #ffb74d; padding-bottom:10px;">⚡ สอบเทียบเซ็นเซอร์กระแสไฟฟ้า</h3>
+            <form onsubmit="saveParams(event, 'calModal')">
+                <div class="form-row">
+                    <div class="form-label">ตัวคูณปรับแต่งกระแส (Current Calibration Factor)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('cal_ical_box', 0.50, 2.00, -0.05, 2)">&lt;</button>
+                        <input type="text" name="p_ical" id="cal_ical_box" class="step-value" value="1.00" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('cal_ical_box', 0.50, 2.00, 0.05, 2)">&gt;</button>
+                    </div>
+                </div>
+                <button class="btn btn-save" type="submit">💾 ยืนยันการปรับแต่งค่า</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Timers -->
+    <div id="timerModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeTimerModal()">&times;</span>
+            <h3 style="color:#a855f7; border-bottom: 1px solid #a855f7; padding-bottom:10px;">⏱ ตั้งเวลาทำงานอิสระ ซ้าย-ขวา-หยุด</h3>
+            <form onsubmit="saveParams(event, 'timerModal')">
+                <div class="form-row override-row">
+                    <div class="form-label" style="color:#ffc107;">⚡ สวิตช์ควบคุมด้วยตนเอง (Manual Override)</div>
+                    <select name="p_ovr" id="t_povr_select" style="border-color:#ffc107;">
+                        <option value="0">อัตโนมัติ (ตามเวลาที่ตั้งไว้)</option>
+                        <option value="1">บังคับให้ทำงาน (Force Run)</option>
+                        <option value="2">บังคับให้หยุด (Force Stop)</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">⏱ ตั้งเวลาหมุนซ้าย (Left Timer)</div>
+                    <select name="p_ltm" id="t_ltm_select"></select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">⏱ ตั้งเวลาหมุนขวา (Right Timer)</div>
+                    <select name="p_rtm" id="t_rtm_select"></select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">⏸ ตั้งเวลาหยุดพัก (Stop/Pause Timer)</div>
+                    <select name="p_stm" id="t_stm_select"></select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">⚡ ความถี่บังคับช่วงตั้งเวลา (Hz)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('t_hz_box', 1, 70, -1, 0)">&lt;</button>
+                        <input type="text" name="p_tmhz" id="t_hz_box" class="step-value" value="ปิด" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('t_hz_box', 1, 70, 1, 0)">&gt;</button>
+                    </div>
+                </div>
+                <button class="btn btn-save" type="submit">💾 บันทึกการตั้งเวลา</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Parameters & 5 Solar Presets -->
+    <div id="paramModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal()">&times;</span>
+            <h3 style="color:#00ffcc; border-bottom: 1px solid #00ffcc; padding-bottom:10px;">⚙️ ตั้งค่าพารามิเตอร์ &amp; จูนละเอียด</h3>
+            <form id="paramForm" onsubmit="saveParams(event, 'paramModal')">
+                <div class="sec-title" style="color:#00e5ff;">[หมวด 1] มอเตอร์ &amp; กราฟ V/f (Motor &amp; Ramp)</div>
+                <div class="form-row">
+                    <div class="form-label">0. โหมดแหล่งจ่ายไฟ (Power Source)</div>
+                    <select name="p_src" id="p_src_select">
+                        <option value="0">โหมดไฟบ้าน / Generator (Grid)</option>
+                        <option value="1">โหมดโซลาร์เซลล์ (Solar MPPT)</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">1. โหมดเฟสมอเตอร์ (Phase Mode)</div>
+                    <select name="p12" id="p12_select">
+                        <option value="1">มอเตอร์ 3 เฟส (3-Phase)</option>
+                        <option value="0">มอเตอร์ 1 เฟส (1-Phase)</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">2. ความถี่สูงสุด (Max Freq Hz)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p7_box', 20, 70, -1, 0)">&lt;</button>
+                        <input type="text" name="p7" id="p7_box" class="step-value" value="50" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p7_box', 20, 70, 1, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">3. ความถี่ต่ำสุด (Min Freq Hz)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p8_box', 1, 50, -1, 0)">&lt;</button>
+                        <input type="text" name="p8" id="p8_box" class="step-value" value="25" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p8_box', 1, 50, 1, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">4. เวลาเร่งความเร็ว (Ramp-Up วิ)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p5_box', 0, 20, -1, 0)">&lt;</button>
+                        <input type="text" name="p5" id="p5_box" class="step-value" value="3" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p5_box', 0, 20, 1, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">5. เวลาลดความเร็ว (Ramp-Down วิ)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p6_box', 0, 20, -1, 0)">&lt;</button>
+                        <input type="text" name="p6" id="p6_box" class="step-value" value="3" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p6_box', 0, 20, 1, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">6. ชดเชยแรงดันรอบต่ำ (V-Boost)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('vboost_box', 0.05, 0.50, -0.01, 2)">&lt;</button>
+                        <input type="text" name="p_vboost" id="vboost_box" class="step-value" value="0.22" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('vboost_box', 0.05, 0.50, 0.01, 2)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">7. ระบบรักษาเสถียรภาพแรงบิด</div>
+                    <select name="p9" id="p9_select"><option value="1">เปิดใช้งาน (ON)</option><option value="0">ปิดใช้งาน (OFF)</option></select>
+                </div>
+
+                <div class="sec-title" style="color:#ffc107;">[หมวด 2] จูนกันคลื่นกวน EMI &amp; สิทธิ์ควบคุม (Control &amp; Sensor)</div>
+                <div class="form-row">
+                    <div class="form-label">8. ระยะบิด VR ดึงสิทธิ์กลับตู้ (Hz)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_vrtk_box', 0.5, 10.0, -0.5, 1)">&lt;</button>
+                        <input type="text" name="p_vrtk" id="p_vrtk_box" class="step-value" value="1.5" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_vrtk_box', 0.5, 10.0, 0.5, 1)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">9. หน่วงยืนยันบิด VR กันกวน (รอบx20ms)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_vrcnt_box', 1, 25, -1, 0)">&lt;</button>
+                        <input type="text" name="p_vrcnt" id="p_vrcnt_box" class="step-value" value="6" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_vrcnt_box', 1, 25, 1, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">10. ระยะกันสั่น VR โหมด Panel (Hz)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_vrdb_box', 0.1, 2.0, -0.1, 1)">&lt;</button>
+                        <input type="text" name="p_vrdb" id="p_vrdb_box" class="step-value" value="0.4" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_vrdb_box', 0.1, 2.0, 0.1, 1)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">11. แรงดันจุดศูนย์ ACS712 (V_Center)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_vcen_box', 1.500, 1.750, -0.005, 3)">&lt;</button>
+                        <input type="text" name="p_vcen" id="p_vcen_box" class="step-value" value="1.620" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_vcen_box', 1.500, 1.750, 0.005, 3)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">12. ตัด Noise กระแสต่ำสุด (Deadzone A)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_idz_box', 0.05, 0.50, -0.05, 2)">&lt;</button>
+                        <input type="text" name="p_idz" id="p_idz_box" class="step-value" value="0.15" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_idz_box', 0.05, 0.50, 0.05, 2)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">12.5 ค่า ADC สูงสุดโหมดกริด (PC817+VR)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_gadcmax_box', 2000, 4095, -10, 0)">&lt;</button>
+                        <input type="text" name="p_gadcmax" id="p_gadcmax_box" class="step-value" value="3480" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_gadcmax_box', 2000, 4095, 10, 0)">&gt;</button>
+                    </div>
+                </div>
+
+                <div class="sec-title" style="color:#00e676;">[หมวด 3] จูนโซลาร์เซลล์ &amp; MPPT (Solar DC Bus)</div>
+                <div class="preset-grid">
+                    <button type="button" id="preset_1" class="btn-mode preset-btn" onclick="applyPreset(1, 'Amorphous')">1. อะมอร์ฟัส<br><span style="font-size:9px;font-weight:normal;">นุ่มกันยุบ 320V</span></button>
+                    <button type="button" id="preset_2" class="btn-mode preset-btn" onclick="applyPreset(2, 'Polycrystalline')">2. โพลีคริสตัลไลน์<br><span style="font-size:9px;font-weight:normal;">สมดุลกลาง 310V</span></button>
+                    <button type="button" id="preset_3" class="btn-mode preset-btn" onclick="applyPreset(3, 'Monocrystalline')">3. โมโน / ฮาล์ฟเซลล์<br><span style="font-size:9px;font-weight:normal;">พุ่งไว 300V</span></button>
+                    <button type="button" id="preset_4" class="btn-mode preset-btn" onclick="applyPreset(4, 'Cloud/Unstable')">4. เมฆมาก / แดดสวิง<br><span style="font-size:9px;font-weight:normal;">กันแกว่งสุด</span></button>
+                    <button type="button" id="preset_5" class="btn-mode preset-btn" style="grid-column:1 / span 2;" onclick="applyPreset(5, 'Oversized Array')">5. แผงกำลังเหลือเฟือ (Oversized) — ตอบสนองเร็วสุด</button>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">13. ค่า ADC ที่ไฟ DC 310V</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_adc310_box', 1500, 3500, -10, 0)">&lt;</button>
+                        <input type="text" name="p_adc310" id="p_adc310_box" class="step-value" value="2397" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_adc310_box', 1500, 3500, 10, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">14. ค่า ADC ต่ำสุดที่ยอมให้หมุน</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_adcmin_box', 100, 1500, -10, 0)">&lt;</button>
+                        <input type="text" name="p_adcmin" id="p_adcmin_box" class="step-value" value="300" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_adcmin_box', 100, 1500, 10, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">15. ระยะกันแกว่ง MPPT (ADC ticks)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_mpptdb_box', 5, 100, -1, 0)">&lt;</button>
+                        <input type="text" name="p_mpptdb" id="p_mpptdb_box" class="step-value" value="18" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_mpptdb_box', 5, 100, 1, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">16. สเต็ปเร่ง MPPT สูงสุด (Hz/รอบ)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_mpptst_box', 0.10, 3.00, -0.10, 2)">&lt;</button>
+                        <input type="text" name="p_mpptst" id="p_mpptst_box" class="step-value" value="0.80" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_mpptst_box', 0.10, 3.00, 0.10, 2)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">17. คืนค่าเมื่อแดดกลับมา (UV Auto Reset)</div>
+                    <select name="p_uvrst" id="p_uvrst_select"><option value="1">เปิดใช้งาน (ON)</option><option value="0">ปิดใช้งาน (OFF)</option></select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">18. หน่วงรอแดดก่อนรีสตาร์ท (วินาที)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p_solarto_box', 0, 30, -1, 0)">&lt;</button>
+                        <input type="text" name="p_solarto" id="p_solarto_box" class="step-value" value="5" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p_solarto_box', 0, 30, 1, 0)">&gt;</button>
+                    </div>
+                </div>
+
+                <div class="sec-title" style="color:#ff5252;">[หมวด 4] ระบบป้องกัน &amp; หน่วยความจำ (Protection &amp; System)</div>
+                <div class="form-row">
+                    <div class="form-label">19. จำกัดกระแสไฟฟ้าสูงสุด (A)</div>
+                    <div>
+                        <div class="stepper-control" id="clim_stepper">
+                            <button type="button" class="step-btn" onclick="stepValue('clim_box', 0.1, 10.0, -0.1, 1)">&lt;</button>
+                            <input type="text" name="p1" id="clim_box" class="step-value" value="4.0" readonly>
+                            <button type="button" class="step-btn" onclick="stepValue('clim_box', 0.1, 10.0, 0.1, 1)">&gt;</button>
+                        </div>
+                        <div class="auto-container"><input type="checkbox" name="p1_auto" id="p1_a" onchange="toggleAutoLimit(this)"> คำนวณขีดจำกัดอัตโนมัติ</div>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">20. ค่าออฟเซ็ตอัตโนมัติ (Offset A)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('aoff_box', 0.2, 0.8, -0.1, 1)">&lt;</button>
+                        <input type="text" name="p_aoff" id="aoff_box" class="step-value" value="0.4" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('aoff_box', 0.2, 0.8, 0.1, 1)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">21. ป้องกันกระแสต่ำ (Underload)</div>
+                    <select name="p2" id="p2_select"><option value="1">เปิดใช้งาน (ON)</option><option value="0">ปิดใช้งาน (OFF)</option></select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">22. หน่วงตัดเมื่อไร้โหลด (วินาที)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p3_box', 5, 30, -5, 0)">&lt;</button>
+                        <input type="text" name="p3" id="p3_box" class="step-value" value="5" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p3_box', 5, 30, 5, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">23. หน่วงตัดเมื่อกระแสเกิน (ms)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p4_box', 50, 1000, -50, 0)">&lt;</button>
+                        <input type="text" name="p4" id="p4_box" class="step-value" value="150" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p4_box', 50, 1000, 50, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">24. จำนวนครั้งกู้คืนระบบสูงสุด</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p16_box', 1, 5, -1, 0)">&lt;</button>
+                        <input type="text" name="p16" id="p16_box" class="step-value" value="3" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p16_box', 1, 5, 1, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">25. ระยะเวลารอก่อนกู้คืน (วินาที)</div>
+                    <div class="stepper-control">
+                        <button type="button" class="step-btn" onclick="stepValue('p17_box', 5, 60, -5, 0)">&lt;</button>
+                        <input type="text" name="p17" id="p17_box" class="step-value" value="10" readonly>
+                        <button type="button" class="step-btn" onclick="stepValue('p17_box', 5, 60, 5, 0)">&gt;</button>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">26. ระบบพักหน้าจอ (Screen Saver)</div>
+                    <select name="p13" id="p13_select"><option value="1">เปิดใช้งาน</option><option value="0">เปิดไฟค้างตลอดเวลา</option></select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">27. บันทึกสถานะทำงาน (State Auto-Save)</div>
+                    <select name="p14" id="p14_select"><option value="1">เปิดใช้งาน</option><option value="0">ปิดใช้งาน</option></select>
+                </div>
+                <div class="form-row">
+                    <div class="form-label">28. รีเซ็ตกลับค่าโรงงาน (Factory Reset)</div>
+                    <select name="p15" id="p15_select"><option value="0">คงค่าเดิมไว้</option><option value="1">คืนค่าโรงงาน</option></select>
+                </div>
+
+                <button class="btn btn-save" type="submit">💾 บันทึกค่าทั้งหมดลงหน่วยความจำ Flash (localStorage)</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // --- เติมตัวเลือก Timer (เหมือนใน ESP32) ---
+        function populateTimerSelect(id, includeLongStop) {
+            const sel = document.getElementById(id);
+            const opts = [{ v: 0, t: includeLongStop ? 'ปิดใช้งาน (OFF - หยุดยาว)' : 'ปิดใช้งาน (OFF)' }];
+            opts.push({ v: 1, t: '5 วินาที' }, { v: 2, t: '10 วินาที' }, { v: 3, t: '15 วินาที' });
+            for (let i = 4; i <= 15; i++) opts.push({ v: i, t: ((i - 3) * 5) + ' นาที' + (i === 15 ? ' (1 ชม.)' : '') });
+            for (let i = 16; i <= 39; i++) opts.push({ v: i, t: (i - 15) + ' ชั่วโมง' });
+            sel.innerHTML = opts.map(o => `<option value="${o.v}">${o.t}</option>`).join('');
+        }
+        populateTimerSelect('t_ltm_select', false);
+        populateTimerSelect('t_rtm_select', false);
+        populateTimerSelect('t_stm_select', true);
+
+        // --- สถานะระบบจำลอง (เทียบเท่าตัวแปรใน ESP32 + Flash Preferences) ---
+        const DEFAULT_STATE = {
+            power_source_mode: 1, // 0=Grid, 1=Solar
+            is_3phase: 1,
+            max_freq_set: 50.0,
+            min_freq_set: 25.0,
+            ramp_up_time: 3,
+            ramp_dn_time: 3,
+            v_boost_base: 0.22,
+            load_stabilizer_enable: 1,
+            vr_takeover_hz: 1.5,
+            vr_confirm_cnt: 6,
+            vr_deadband_hz: 0.4,
+            v_center_offset: 1.620,
+            current_deadzone: 0.15,
+            grid_adc_max: 3480,
+            adc_at_310v: 2397,
+            adc_at_min_volt: 300,
+            mppt_deadband_adc: 18,
+            mppt_step_max: 0.80,
+            uv_auto_reset_enable: 1,
+            solar_wait_timeout: 5,
+            current_limit: -1.0,
+            auto_offset: 0.4,
+            current_cal_factor: 1.00,
+            underload_enable: 1,
+            underload_time_th: 5,
+            overcurrent_trip_ms: 150,
+            max_auto_reset_count: 3,
+            auto_reset_delay_sec: 10,
+            lcd_saver_enable: 1,
+            system_auto_run_enable: 1,
+            left_timer_sel: 0,
+            right_timer_sel: 0,
+            stop_timer_sel: 0,
+            timer_target_freq: 0,
+            manual_override_sel: 0,
+            enable_led23: true,
+            enable_led2: true,
+            control_source: 0, // 0=PANEL, 1=WEB
+            web_target_freq: 50.0,
+            locked_panel_freq: 35.0,
+            sys_run: true,
+            is_fwd: true,
+            target_fwd: true,
+            active_preset: 2
+        };
+
+        let S = Object.assign({}, DEFAULT_STATE, JSON.parse(localStorage.getItem('esp32_inv_sim_v1') || '{}'));
+        function persist() { localStorage.setItem('esp32_inv_sim_v1', JSON.stringify(S)); }
+
+        // ตัวแปร Runtime
+        let current_freq = 0.0;
+        let motor_current = 0.0;
+        let fault_latch = false;
+        let fault_reason = '';
+        let reversing_in_progress = false;
+        let pending_target_fwd = true;
+        let timer_pausing = false;
+        let timer_next_fwd = true;
+        let left_run_start_ms = Date.now();
+        let right_run_start_ms = Date.now();
+        let stop_pause_start_ms = Date.now();
+        let manual_user_override = false;
+        let isDraggingSlider = false;
+
+        // MPPT & Fuzzy state
+        let sim_dc_adc = 2397;
+        let filtered_dc_bus = 2397;
+        let last_dc_voltage = 2397;
+        let last_voltage_error = 0;
+        let mppt_freq_offset = 0;
+        let fuzzy_compensation = 0;
+        let last_mppt_tick = Date.now();
+        let last_sim_tick = Date.now();
+
+        function parseTimerToMs(sel) {
+            if (sel === 1) return 5000;
+            if (sel === 2) return 10000;
+            if (sel === 3) return 15000;
+            if (sel >= 4 && sel <= 15) return (sel - 3) * 5 * 60000;
+            if (sel >= 16 && sel <= 39) return (sel - 15) * 3600000;
+            return 0;
+        }
+
+        function mf_left(x, a, b) { if (x <= a) return 1; if (x >= b) return 0; return (b - x) / (b - a); }
+        function mf_tri(x, a, b, c) { if (x <= a || x >= c) return 0; if (x <= b) return (x - a) / (b - a); return (c - x) / (c - b); }
+        function mf_right(x, a, b) { if (x <= a) return 0; if (x >= b) return 1; return (x - a) / (b - a); }
+
+        function computeFuzzyCompensation(error, delta_error) {
+            const e_mf = [
+                mf_left(error, -150, -60),
+                mf_tri(error, -150, -60, 0),
+                mf_tri(error, -60, 0, 60),
+                mf_tri(error, 0, 60, 120),
+                mf_right(error, 60, 120)
+            ];
+            const d_mf = [
+                mf_left(delta_error, -50, 0),
+                mf_tri(delta_error, -50, 0, 50),
+                mf_right(delta_error, 0, 50)
+            ];
+            const rules = [
+                [-2.2, -1.6, -0.8],
+                [-1.2, -0.7, -0.2],
+                [-0.3,  0.0,  0.2],
+                [ 0.0,  0.4,  0.8],
+                [ 0.3,  0.9,  1.4]
+            ];
+            let num = 0, den = 0;
+            for (let i = 0; i < 5; i++) {
+                if (e_mf[i] <= 0) continue;
+                for (let j = 0; j < 3; j++) {
+                    if (d_mf[j] <= 0) continue;
+                    const w = e_mf[i] * d_mf[j];
+                    num += w * rules[i][j];
+                    den += w;
+                }
+            }
+            return den > 0.0001 ? num / den : 0;
+        }
+
+        // --- Controls ---
+        function onSimInput() {
+            sim_dc_adc = parseFloat(document.getElementById('sim_dc_slider').value);
+            document.getElementById('sim_dc_val').innerText = sim_dc_adc;
+            document.getElementById('sim_v_val').innerText = Math.round((sim_dc_adc / 2397) * 310);
+        }
+        function onSimVRInput() {
+            const v = parseFloat(document.getElementById('sim_vr_slider').value);
+            document.getElementById('sim_vr_val').innerText = v.toFixed(1);
+            if (S.power_source_mode === 0) {
+                S.control_source = 0; // PANEL
+                S.locked_panel_freq = v;
+                persist();
+            }
+        }
+        function triggerSimFault() {
+            fault_latch = true;
+            fault_reason = 'OVERLOAD';
+            motor_current = 6.50;
+            renderUI();
+        }
+        function simClearFault() {
+            fault_latch = false;
+            fault_reason = '';
+            current_freq = 0;
+            S.sys_run = (S.power_source_mode === 1);
+            persist();
+            renderUI();
+        }
+        function simStart() {
+            S.control_source = 1; // WEB
+            S.manual_override_sel = 0;
+            manual_user_override = (S.left_timer_sel === 0 && S.right_timer_sel === 0);
+            timer_pausing = false;
+            left_run_start_ms = right_run_start_ms = stop_pause_start_ms = Date.now();
+            if (fault_latch) { simClearFault(); return; }
+            S.sys_run = true;
+            persist();
+            renderUI();
+        }
+        function simStop() {
+            if (S.power_source_mode === 1) return;
+            S.control_source = 1;
+            manual_user_override = true;
+            S.sys_run = false;
+            timer_pausing = false;
+            persist();
+            renderUI();
+        }
+        function simToggleDir() {
+            if (!reversing_in_progress && S.sys_run) {
+                pending_target_fwd = !S.target_fwd;
+                reversing_in_progress = true;
+            } else if (!S.sys_run) {
+                S.target_fwd = !S.target_fwd;
+                S.is_fwd = S.target_fwd;
+                persist();
+            }
+            renderUI();
+        }
+        function setPowerSource(mode) {
+            S.power_source_mode = mode === 0 ? 0 : 1;
+            mppt_freq_offset = 0;
+            fuzzy_compensation = 0;
+            if (S.power_source_mode === 1) {
+                S.sys_run = true;
+                if (S.manual_override_sel === 2) S.manual_override_sel = 0;
+            }
+            persist();
+            renderUI();
+        }
+        function updateFreq(val) {
+            S.control_source = 1;
+            S.web_target_freq = parseFloat(val);
+            document.getElementById('freq_val').innerText = S.web_target_freq.toFixed(1) + ' Hz';
+            persist();
+        }
+        function toggleLed23() { S.enable_led23 = !S.enable_led23; persist(); renderUI(); }
+        function toggleLed2() { S.enable_led2 = !S.enable_led2; persist(); renderUI(); }
+
+        function applyPreset(preset, name) {
+            switch (preset) {
+                case 1:
+                    S.adc_at_310v = 2470; S.adc_at_min_volt = 350; S.mppt_deadband_adc = 25;
+                    S.mppt_step_max = 0.40; S.v_boost_base = 0.12; S.min_freq_set = 20; S.solar_wait_timeout = 6;
+                    break;
+                case 2:
+                    S.adc_at_310v = 2397; S.adc_at_min_volt = 300; S.mppt_deadband_adc = 18;
+                    S.mppt_step_max = 0.70; S.v_boost_base = 0.20; S.min_freq_set = 25; S.solar_wait_timeout = 5;
+                    break;
+                case 3:
+                    S.adc_at_310v = 2320; S.adc_at_min_volt = 280; S.mppt_deadband_adc = 14;
+                    S.mppt_step_max = 1.00; S.v_boost_base = 0.24; S.min_freq_set = 25; S.solar_wait_timeout = 4;
+                    break;
+                case 4:
+                    S.adc_at_310v = 2397; S.adc_at_min_volt = 320; S.mppt_deadband_adc = 35;
+                    S.mppt_step_max = 0.30; S.v_boost_base = 0.14; S.min_freq_set = 20; S.solar_wait_timeout = 8;
+                    break;
+                case 5:
+                    S.adc_at_310v = 2350; S.adc_at_min_volt = 250; S.mppt_deadband_adc = 12;
+                    S.mppt_step_max = 1.20; S.v_boost_base = 0.26; S.min_freq_set = 30; S.solar_wait_timeout = 3;
+                    break;
+            }
+            S.active_preset = preset;
+            mppt_freq_offset = 0;
+            fuzzy_compensation = 0;
+            persist();
+            syncModalsFromState();
+            alert('โหลดสูตร ' + preset + ' (' + name + ') และบันทึกจำลองในเบราว์เซอร์แล้ว');
+        }
+
+        // --- Modals ---
+        function openModal() { syncModalsFromState(); document.getElementById('paramModal').style.display = 'block'; }
+        function closeModal() { document.getElementById('paramModal').style.display = 'none'; }
+        function openTimerModal() { syncModalsFromState(); document.getElementById('timerModal').style.display = 'block'; }
+        function closeTimerModal() { document.getElementById('timerModal').style.display = 'none'; }
+        function openCalModal() { syncModalsFromState(); document.getElementById('calModal').style.display = 'block'; }
+        function closeCalModal() { document.getElementById('calModal').style.display = 'none'; }
+        function openOtaModal() { document.getElementById('otaModal').style.display = 'block'; }
+        function closeOtaModal() { document.getElementById('otaModal').style.display = 'none'; }
+
+        function simulateOtaUpload() {
+            const p = document.getElementById('ota_progress');
+            const st = document.getElementById('ota_status');
+            let pct = 0;
+            p.value = 0;
+            st.innerText = 'กำลังอัปโหลด (จำลอง)... 0%';
+            const iv = setInterval(() => {
+                pct += 10;
+                p.value = pct;
+                st.innerText = 'กำลังอัปโหลด (จำลอง)... ' + pct + '%';
+                if (pct >= 100) {
+                    clearInterval(iv);
+                    st.innerText = 'อัปเดตสำเร็จ (จำลอง) — ระบบพร้อมใช้งาน';
+                }
+            }, 120);
+        }
+
+        function stepValue(id, min, max, step, dec) {
+            const input = document.getElementById(id);
+            if (dec > 0) {
+                if (input.value === 'ปิด' && step > 0) { input.value = min.toFixed(dec); return; }
+                let val = parseFloat(input.value);
+                if (isNaN(val)) val = min;
+                val += step;
+                if (val < min) { input.value = 'ปิด'; return; }
+                if (val > max) val = max;
+                input.value = val.toFixed(dec);
+            } else {
+                let val = parseInt(input.value);
+                if ((input.value === 'ปิด' || isNaN(val)) && step > 0) { input.value = (min === 0) ? 1 : min; return; }
+                if (isNaN(val)) val = 0;
+                val += step;
+                if (val <= 0 && min === 0) input.value = 'ปิด';
+                else if (val < min) input.value = min;
+                else if (val > max) input.value = max;
+                else input.value = val;
+            }
+        }
+        function toggleAutoLimit(cb) {
+            document.getElementById('clim_box').style.display = cb.checked ? 'none' : 'block';
+            document.getElementById('clim_stepper').style.display = cb.checked ? 'none' : 'flex';
+            document.getElementById('clim_box').value = cb.checked ? -1 : '4.0';
+        }
+
+        function syncModalsFromState() {
+            document.getElementById('p_src_select').value = S.power_source_mode;
+            document.getElementById('t_povr_select').value = S.manual_override_sel;
+            document.getElementById('t_ltm_select').value = S.left_timer_sel;
+            document.getElementById('t_rtm_select').value = S.right_timer_sel;
+            document.getElementById('t_stm_select').value = S.stop_timer_sel;
+            document.getElementById('t_hz_box').value = S.timer_target_freq > 0 ? Math.round(S.timer_target_freq) : 'ปิด';
+            document.getElementById('aoff_box').value = S.auto_offset.toFixed(1);
+            document.getElementById('cal_ical_box').value = S.current_cal_factor.toFixed(2);
+            document.getElementById('p2_select').value = S.underload_enable;
+            document.getElementById('p3_box').value = S.underload_time_th;
+            document.getElementById('p4_box').value = S.overcurrent_trip_ms;
+            document.getElementById('p5_box').value = S.ramp_up_time;
+            document.getElementById('p6_box').value = S.ramp_dn_time;
+            document.getElementById('p7_box').value = Math.round(S.max_freq_set);
+            document.getElementById('p8_box').value = Math.round(S.min_freq_set);
+            document.getElementById('vboost_box').value = S.v_boost_base.toFixed(2);
+            document.getElementById('p9_select').value = S.load_stabilizer_enable;
+            document.getElementById('p12_select').value = S.is_3phase;
+            document.getElementById('p13_select').value = S.lcd_saver_enable;
+            document.getElementById('p14_select').value = S.system_auto_run_enable;
+            document.getElementById('p16_box').value = S.max_auto_reset_count;
+            document.getElementById('p17_box').value = S.auto_reset_delay_sec;
+            document.getElementById('p_uvrst_select').value = S.uv_auto_reset_enable;
+            document.getElementById('p_solarto_box').value = S.solar_wait_timeout === 0 ? 'ปิด' : S.solar_wait_timeout;
+            document.getElementById('p_vrtk_box').value = S.vr_takeover_hz.toFixed(1);
+            document.getElementById('p_vrcnt_box').value = S.vr_confirm_cnt;
+            document.getElementById('p_vrdb_box').value = S.vr_deadband_hz.toFixed(1);
+            document.getElementById('p_vcen_box').value = S.v_center_offset.toFixed(3);
+            document.getElementById('p_idz_box').value = S.current_deadzone.toFixed(2);
+            document.getElementById('p_gadcmax_box').value = S.grid_adc_max;
+            document.getElementById('p_adc310_box').value = S.adc_at_310v;
+            document.getElementById('p_adcmin_box').value = S.adc_at_min_volt;
+            document.getElementById('p_mpptdb_box').value = S.mppt_deadband_adc;
+            document.getElementById('p_mpptst_box').value = S.mppt_step_max.toFixed(2);
+
+            if (S.current_limit === -1) {
+                document.getElementById('p1_a').checked = true;
+                document.getElementById('clim_box').style.display = 'none';
+                document.getElementById('clim_stepper').style.display = 'none';
+            } else {
+                document.getElementById('p1_a').checked = false;
+                document.getElementById('clim_box').style.display = 'block';
+                document.getElementById('clim_stepper').style.display = 'flex';
+                document.getElementById('clim_box').value = S.current_limit === 0 ? 'ปิด' : S.current_limit.toFixed(1);
+            }
+            for (let i = 1; i <= 5; i++) {
+                document.getElementById('preset_' + i).className = 'btn-mode preset-btn' + (S.active_preset === i ? ' preset-btn-active' : '');
+            }
+        }
+
+        function saveParams(e, modalId) {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            if (modalId === 'calModal') {
+                S.current_cal_factor = parseFloat(fd.get('p_ical'));
+                closeCalModal();
+            } else if (modalId === 'timerModal') {
+                S.manual_override_sel = parseInt(fd.get('p_ovr'));
+                S.left_timer_sel = parseInt(fd.get('p_ltm'));
+                S.right_timer_sel = parseInt(fd.get('p_rtm'));
+                S.stop_timer_sel = parseInt(fd.get('p_stm'));
+                const thz = fd.get('p_tmhz');
+                S.timer_target_freq = thz === 'ปิด' ? 0 : parseFloat(thz);
+                left_run_start_ms = right_run_start_ms = stop_pause_start_ms = Date.now();
+                if (S.stop_timer_sel === 0) timer_pausing = false;
+                closeTimerModal();
+            } else {
+                if (fd.get('p15') === '1') {
+                    localStorage.removeItem('esp32_inv_sim_v1');
+                    S = Object.assign({}, DEFAULT_STATE);
+                    document.getElementById('p15_select').value = '0';
+                    closeModal();
+                    renderUI();
+                    alert('คืนค่าโรงงาน (Factory Reset) เรียบร้อยแล้ว');
+                    return;
+                }
+                S.power_source_mode = parseInt(fd.get('p_src'));
+                S.is_3phase = parseInt(fd.get('p12'));
+                S.max_freq_set = parseFloat(fd.get('p7'));
+                S.min_freq_set = Math.min(S.max_freq_set, Math.max(1, parseFloat(fd.get('p8'))));
+                S.ramp_up_time = parseInt(fd.get('p5'));
+                S.ramp_dn_time = parseInt(fd.get('p6'));
+                S.v_boost_base = parseFloat(fd.get('p_vboost'));
+                S.load_stabilizer_enable = parseInt(fd.get('p9'));
+                S.vr_takeover_hz = parseFloat(fd.get('p_vrtk'));
+                S.vr_confirm_cnt = parseInt(fd.get('p_vrcnt'));
+                S.vr_deadband_hz = parseFloat(fd.get('p_vrdb'));
+                S.v_center_offset = parseFloat(fd.get('p_vcen'));
+                S.current_deadzone = parseFloat(fd.get('p_idz'));
+                S.grid_adc_max = parseFloat(fd.get('p_gadcmax'));
+                S.adc_at_310v = parseFloat(fd.get('p_adc310'));
+                S.adc_at_min_volt = parseFloat(fd.get('p_adcmin'));
+                S.mppt_deadband_adc = parseFloat(fd.get('p_mpptdb'));
+                S.mppt_step_max = parseFloat(fd.get('p_mpptst'));
+                S.uv_auto_reset_enable = parseInt(fd.get('p_uvrst'));
+                const sto = fd.get('p_solarto');
+                S.solar_wait_timeout = sto === 'ปิด' ? 0 : parseInt(sto);
+                S.current_limit = fd.has('p1_auto') ? -1 : (fd.get('p1') === 'ปิด' ? 0 : parseFloat(fd.get('p1')));
+                S.auto_offset = parseFloat(fd.get('p_aoff'));
+                S.underload_enable = parseInt(fd.get('p2'));
+                S.underload_time_th = parseInt(fd.get('p3'));
+                S.overcurrent_trip_ms = parseInt(fd.get('p4'));
+                S.max_auto_reset_count = parseInt(fd.get('p16'));
+                S.auto_reset_delay_sec = parseInt(fd.get('p17'));
+                S.lcd_saver_enable = parseInt(fd.get('p13'));
+                S.system_auto_run_enable = parseInt(fd.get('p14'));
+                if (S.power_source_mode === 1) S.sys_run = true;
+                closeModal();
+            }
+            manual_user_override = false;
+            persist();
+            renderUI();
+            alert('บันทึกข้อมูลจำลองลงเบราว์เซอร์ (localStorage) เรียบร้อยแล้ว!');
+        }
+
+        // --- Physics & Control Loop (จำลอง taskControl ของ ESP32) ---
+        function simTick() {
+            const now = Date.now();
+            const dt = Math.min(0.2, Math.max(0.01, (now - last_sim_tick) / 1000));
+            last_sim_tick = now;
+
+            // 1. Timer Logic
+            if (S.sys_run && (S.left_timer_sel > 0 || S.right_timer_sel > 0) && !manual_user_override && !fault_latch && !reversing_in_progress) {
+                const t_s_ms = parseTimerToMs(S.stop_timer_sel);
+                if (timer_pausing) {
+                    if (t_s_ms === 0 || (now - stop_pause_start_ms >= t_s_ms)) {
+                        S.is_fwd = timer_next_fwd;
+                        S.target_fwd = timer_next_fwd;
+                        timer_pausing = false;
+                        left_run_start_ms = right_run_start_ms = now;
+                    }
+                } else if (S.is_fwd) {
+                    const t_l_ms = parseTimerToMs(S.left_timer_sel);
+                    if (t_l_ms > 0 && (now - left_run_start_ms >= t_l_ms)) {
+                        const t_r_ms = parseTimerToMs(S.right_timer_sel);
+                        if (t_s_ms > 0) { timer_next_fwd = (t_r_ms > 0) ? false : true; timer_pausing = true; stop_pause_start_ms = now; }
+                        else if (t_r_ms > 0) { pending_target_fwd = false; reversing_in_progress = true; }
+                        else if (S.power_source_mode === 0) { S.sys_run = false; }
+                        left_run_start_ms = right_run_start_ms = now;
+                    }
+                } else {
+                    const t_r_ms = parseTimerToMs(S.right_timer_sel);
+                    if (t_r_ms > 0 && (now - right_run_start_ms >= t_r_ms)) {
+                        const t_l_ms = parseTimerToMs(S.left_timer_sel);
+                        if (t_s_ms > 0) { timer_next_fwd = (t_l_ms > 0) ? true : false; timer_pausing = true; stop_pause_start_ms = now; }
+                        else if (t_l_ms > 0) { pending_target_fwd = true; reversing_in_progress = true; }
+                        else if (S.power_source_mode === 0) { S.sys_run = false; }
+                        left_run_start_ms = right_run_start_ms = now;
+                    }
+                }
+            }
+
+            if (reversing_in_progress && current_freq <= 0.2) {
+                S.is_fwd = pending_target_fwd;
+                S.target_fwd = pending_target_fwd;
+                reversing_in_progress = false;
+                left_run_start_ms = right_run_start_ms = now;
+            }
+
+            // 2. Goal Frequency
+            let goal = 0;
+            const timer_freq_override = S.sys_run && (S.left_timer_sel > 0 || S.right_timer_sel > 0) &&
+                !manual_user_override && !fault_latch && !reversing_in_progress && !timer_pausing && S.timer_target_freq > 0;
+
+            if (fault_latch || reversing_in_progress || timer_pausing) {
+                goal = 0;
+            } else if (timer_freq_override) {
+                goal = Math.min(S.max_freq_set, S.timer_target_freq);
+            } else if (S.sys_run) {
+                if (S.power_source_mode === 0) {
+                    goal = S.control_source === 0 ? S.locked_panel_freq : S.web_target_freq;
+                    goal = Math.min(S.max_freq_set, Math.max(0, goal));
+                } else {
+                    filtered_dc_bus = filtered_dc_bus * 0.94 + sim_dc_adc * 0.06;
+                    const adc_span = Math.max(100, S.adc_at_310v - S.adc_at_min_volt);
+                    let base = 0;
+                    if (filtered_dc_bus >= S.adc_at_310v) base = S.max_freq_set;
+                    else if (filtered_dc_bus > S.adc_at_min_volt) base = ((filtered_dc_bus - S.adc_at_min_volt) / adc_span) * S.max_freq_set;
+
+                    const v_err = filtered_dc_bus - S.adc_at_310v;
+                    const ff = v_err < -80 ? (v_err + 80) * 0.025 : 0;
+
+                    if (now - last_mppt_tick >= 250) {
+                        const dv = filtered_dc_bus - last_dc_voltage;
+                        if (Math.abs(dv) > S.mppt_deadband_adc) {
+                            const step = Math.min(S.mppt_step_max, Math.max(0.05, Math.abs(dv) * 0.015));
+                            mppt_freq_offset += dv > 0 ? step : -step * 1.3;
+                            mppt_freq_offset = Math.max(-15, Math.min(10, mppt_freq_offset));
+                        }
+                        fuzzy_compensation = computeFuzzyCompensation(v_err, v_err - last_voltage_error);
+                        last_dc_voltage = filtered_dc_bus;
+                        last_voltage_error = v_err;
+                        last_mppt_tick = now;
+                    }
+                    const pv_target = Math.min(S.max_freq_set, base + mppt_freq_offset + fuzzy_compensation + ff);
+                    goal = pv_target > S.min_freq_set ? pv_target : S.min_freq_set;
+                }
+            }
+
+            // 3. Ramp Up / Down
+            let step_up, step_dn;
+            if (S.power_source_mode === 0) {
+                step_up = (S.ramp_up_time > 0 ? S.max_freq_set / S.ramp_up_time : S.max_freq_set * 10) * dt;
+                step_dn = (S.ramp_dn_time > 0 ? S.max_freq_set / S.ramp_dn_time : S.max_freq_set * 10) * dt;
+            } else {
+                step_up = (S.max_freq_set / 2.0) * dt;
+                step_dn = (S.max_freq_set / 1.5) * dt;
+            }
+            if (current_freq < goal) current_freq = Math.min(goal, current_freq + step_up);
+            else if (current_freq > goal) current_freq = Math.max(goal, current_freq - step_dn);
+
+            // 4. Simulated Motor Current
+            if (!fault_latch) {
+                if (current_freq > 0.2 && S.sys_run) {
+                    const load_base = (current_freq / S.max_freq_set) * (S.is_3phase ? 2.4 : 3.2);
+                    const noise = (Math.random() - 0.5) * 0.08;
+                    motor_current = Math.max(0, (load_base + noise) * S.current_cal_factor);
+                } else {
+                    motor_current = 0;
+                }
+            }
+
+            renderUI();
+        }
+
+        function renderUI() {
+            const now = Date.now();
+            document.getElementById('display_hz').innerText = current_freq.toFixed(1);
+            document.getElementById('display_amp').innerText = motor_current.toFixed(2);
+            document.getElementById('display_mode_tag').innerText = S.is_3phase ? '3-Phase' : '1-Phase';
+
+            const ctrlBadge = document.getElementById('ctrl_source_badge');
+            if (S.control_source === 0) {
+                ctrlBadge.innerText = 'สิทธิ์การควบคุม: หน้าตู้ (PANEL)';
+                ctrlBadge.style.color = '#ffc107';
+            } else {
+                ctrlBadge.innerText = 'สิทธิ์การควบคุม: เว็บเบราว์เซอร์ (WEB - ล็อกนิ่ง)';
+                ctrlBadge.style.color = '#00e5ff';
+            }
+
+            const btnGrid = document.getElementById('btn_mode_grid');
+            const btnSolar = document.getElementById('btn_mode_solar');
+            const btnStop = document.getElementById('btn_stop');
+            if (S.power_source_mode === 0) {
+                btnGrid.className = 'btn-mode btn-mode-active-grid';
+                btnSolar.className = 'btn-mode';
+                btnStop.style.display = 'block';
+            } else {
+                btnGrid.className = 'btn-mode';
+                btnSolar.className = 'btn-mode btn-mode-active-solar';
+                btnStop.style.display = 'none';
+            }
+
+            const btnL23 = document.getElementById('btn_l23');
+            const btnL2 = document.getElementById('btn_l2');
+            btnL23.innerText = S.enable_led23 ? '💡 ไฟสถานะ PCB: เปิด' : '💡 ไฟสถานะ PCB: ปิด';
+            btnL23.className = 'btn-led ' + (S.enable_led23 ? 'btn-led-on' : 'btn-led-off');
+            btnL2.innerText = S.enable_led2 ? '💡 ไฟสถานะบอร์ด: เปิด' : '💡 ไฟสถานะบอร์ด: ปิด';
+            btnL2.className = 'btn-led ' + (S.enable_led2 ? 'btn-led-on' : 'btn-led-off');
+
+            const dirEl = document.getElementById('display_dir');
+            dirEl.innerText = S.is_fwd ? 'หมุนตามเข็ม (FWD)' : 'หมุนทวนเข็ม (REV)';
+            dirEl.className = 'dir-badge ' + (S.is_fwd ? 'dir-fwd' : 'dir-rev');
+
+            const statusEl = document.getElementById('display_status');
+            const rstBtn = document.getElementById('btn_clear_fault');
+            const is_waiting_solar = S.power_source_mode === 1 && S.sys_run && !fault_latch && current_freq <= (S.min_freq_set + 0.2);
+            if (fault_latch) {
+                statusEl.innerText = 'ระบบขัดข้อง';
+                statusEl.className = 'status-badge status-fault';
+                rstBtn.style.display = 'block';
+            } else {
+                rstBtn.style.display = 'none';
+                if (is_waiting_solar) {
+                    statusEl.innerText = 'เปิดค้าง Min Hz (รอแดด)';
+                    statusEl.className = 'status-badge status-wait';
+                } else if (S.sys_run && current_freq > 0.1) {
+                    statusEl.innerText = 'กำลังทำงาน';
+                    statusEl.className = 'status-badge status-run';
+                } else {
+                    statusEl.innerText = 'หยุดทำงาน';
+                    statusEl.className = 'status-badge status-stop';
+                }
+            }
+
+            let t_msg = '';
+            if (S.sys_run && (S.left_timer_sel > 0 || S.right_timer_sel > 0) && !manual_user_override && !fault_latch) {
+                if (timer_pausing && S.stop_timer_sel > 0) {
+                    const rem = Math.max(0, Math.floor((parseTimerToMs(S.stop_timer_sel) - (now - stop_pause_start_ms)) / 1000));
+                    t_msg = 'หยุดพักเหลือ: ' + rem + ' วิ (ต่อไป: ' + (timer_next_fwd ? 'ซ้าย' : 'ขวา') + ')';
+                } else if (S.is_fwd && S.left_timer_sel > 0) {
+                    const rem = Math.max(0, Math.floor((parseTimerToMs(S.left_timer_sel) - (now - left_run_start_ms)) / 1000));
+                    t_msg = 'ซ้ายเหลือ: ' + rem + ' วิ';
+                } else if (!S.is_fwd && S.right_timer_sel > 0) {
+                    const rem = Math.max(0, Math.floor((parseTimerToMs(S.right_timer_sel) - (now - right_run_start_ms)) / 1000));
+                    t_msg = 'ขวาเหลือ: ' + rem + ' วิ';
+                }
+                if (!timer_pausing && S.timer_target_freq > 0) t_msg += ' | บังคับ ' + Math.round(S.timer_target_freq) + 'Hz';
+            } else {
+                t_msg = S.sys_run ? 'ทำงานต่อเนื่อง (โหมดไม่ตั้งเวลา)' : 'ระบบหยุดทำงาน';
+            }
+            document.getElementById('timer_countdown').innerText = t_msg;
+
+            document.getElementById('mppt_debug').innerText = S.power_source_mode === 1
+                ? `MPPT Offset: ${mppt_freq_offset.toFixed(2)} Hz | Fuzzy: ${fuzzy_compensation.toFixed(2)} Hz | Preset #${S.active_preset}`
+                : 'โหมดไฟบ้าน/ปั่นไฟ (ควบคุมผ่าน VR หรือ Web Slider)';
+
+            const sliderEl = document.getElementById('freq_slider');
+            sliderEl.max = S.max_freq_set;
+            if (!isDraggingSlider) {
+                const target = S.control_source === 0 ? S.locked_panel_freq : S.web_target_freq;
+                sliderEl.value = target;
+                document.getElementById('freq_val').innerText = target.toFixed(1) + ' Hz';
+            }
+        }
+
+        // เริ่มต้น
+        syncModalsFromState();
+        renderUI();
+        setInterval(simTick, 100);
+    </script>
+</body>
+</html>
